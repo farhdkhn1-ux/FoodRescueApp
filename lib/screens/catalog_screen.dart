@@ -11,11 +11,15 @@ import 'store_profile_screen.dart';
 class CatalogScreen extends StatefulWidget {
   final CatalogData? initialData;
   final Future<void> Function()? onRefreshRequested;
+  final String? userRole;
+  final VoidCallback? onOrderCreated;
 
   const CatalogScreen({
     super.key,
     this.initialData,
     this.onRefreshRequested,
+    this.userRole,
+    this.onOrderCreated,
   });
 
   @override
@@ -73,6 +77,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
     try {
       if (widget.onRefreshRequested != null) {
         await widget.onRefreshRequested!();
+        if (mounted) {
+          setState(() {
+            _data = widget.initialData ?? _data;
+            _loading = false;
+          });
+        }
+        return;
       }
       final fresh = await FoodRescueService.fetchCatalog();
       if (mounted) {
@@ -178,7 +189,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
       if (_sortBy == 'price_asc') {
         return a.price.compareTo(b.price);
       }
-      return (b.createdAt ?? '').compareTo(a.createdAt ?? '');
+      final dtA = DateTime.tryParse(a.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final dtB = DateTime.tryParse(b.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return dtB.compareTo(dtA);
     });
 
     return list;
@@ -506,6 +519,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               food: food,
                               userLat: _userLat,
                               userLng: _userLng,
+                              userRole: widget.userRole,
+                              onOrderCreated: widget.onOrderCreated,
                             ),
                           ),
                         );
@@ -536,7 +551,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void _showConditionPicker() {
     const options = [
       ('all', 'Semua Kondisi Fisik'),
-      ('layak', 'Segar / Layak Pakan'),
+      ('layak', 'Layak Pakan'),
+      ('segar', 'Segar (Baru Panen / Produksi)'),
       ('fermentasi', 'Bahan Fermentasi'),
       ('kering', 'Bahan Kering'),
       ('basah', 'Bahan Basah / Bubur'),

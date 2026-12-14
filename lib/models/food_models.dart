@@ -104,6 +104,13 @@ class FoodItem {
 
   bool get isDonation => type == 'donation' || price <= 0;
 
+  bool get isNotYetAvailable {
+    if (availableFrom == null || availableFrom!.isEmpty) return false;
+    final dt = DateTime.tryParse(availableFrom!);
+    if (dt == null) return false;
+    return dt.isAfter(DateTime.now());
+  }
+
   bool get isExpired {
     if (availableUntil == null || availableUntil!.isEmpty) return false;
     final dt = DateTime.tryParse(availableUntil!);
@@ -111,7 +118,8 @@ class FoodItem {
     return dt.isBefore(DateTime.now());
   }
 
-  bool get isAvailable => !isExpired && status == 'available' && quantity > 0;
+  bool get isAvailable =>
+      !isNotYetAvailable && !isExpired && status == 'available' && quantity > 0;
 
   FoodItem copyWith({SellerPublicProfile? sellerProfile}) {
     return FoodItem(

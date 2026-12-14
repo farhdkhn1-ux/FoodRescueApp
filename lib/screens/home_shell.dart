@@ -18,6 +18,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
+  int _ordersRefreshTick = 0;
   CatalogData? _catalogData;
   UserProfile? _userProfile;
   StreamSubscription<AuthState>? _authSub;
@@ -65,6 +66,13 @@ class _HomeShellState extends State<HomeShell> {
       CatalogScreen(
         initialData: _catalogData,
         onRefreshRequested: _loadCatalog,
+        userRole: _userProfile?.role,
+        onOrderCreated: () {
+          _loadCatalog();
+          if (mounted) {
+            setState(() => _ordersRefreshTick++);
+          }
+        },
       ),
       StoreMapScreen(
         stores: _catalogData?.stores ?? const [],
@@ -73,6 +81,7 @@ class _HomeShellState extends State<HomeShell> {
       OrdersScreen(
         profile: _userProfile,
         onAuthChanged: _loadAll,
+        refreshTick: _ordersRefreshTick,
       ),
       AccountScreen(
         profile: _userProfile,

@@ -247,43 +247,80 @@ class FoodRescueService {
   }
 
   /// Mengambil daftar pesanan (otomatis difilter oleh RLS sesuai role pengguna).
+  /// Mencoba membaca kolom pembayaran W7 dengan fallback aman ke skema W1-W6.
   static Future<List<OrderModel>> fetchOrders() async {
     if (_client.auth.currentUser == null) return [];
 
-    final results = await Future.wait<dynamic>([
-      _client
-          .from('orders')
-          .select('''
-            id,
-            buyer_id,
-            total_amount,
-            status,
-            pickup_method,
-            shipping_address,
-            created_at,
-            order_items (
-              id,
-              food_id,
-              seller_id,
-              quantity,
-              price,
-              subtotal,
-              foods (
-                id,
-                name,
-                image_url,
-                unit
-              )
-            )
-          ''')
-          .order('created_at', ascending: false),
-      _client.from('seller_public_profiles').select(
-            'id, store_name, address, latitude, longitude, phone, is_phone_public, is_location_complete',
-          ),
-    ]);
+    const w7Select = '''
+      id,
+      buyer_id,
+      total_amount,
+      status,
+      pickup_method,
+      shipping_address,
+      payment_status,
+      payment_method,
+      payment_reference,
+      created_at,
+      order_items (
+        id,
+        food_id,
+        seller_id,
+        quantity,
+        price,
+        subtotal,
+        foods (
+          id,
+          name,
+          image_url,
+          unit
+        )
+      )
+    ''';
 
-    final rawOrders = (results[0] as List).cast<Map<String, dynamic>>();
-    final rawStores = (results[1] as List).cast<Map<String, dynamic>>();
+    const baseSelect = '''
+      id,
+      buyer_id,
+      total_amount,
+      status,
+      pickup_method,
+      shipping_address,
+      created_at,
+      order_items (
+        id,
+        food_id,
+        seller_id,
+        quantity,
+        price,
+        subtotal,
+        foods (
+          id,
+          name,
+          image_url,
+          unit
+        )
+      )
+    ''';
+
+    List<Map<String, dynamic>> rawOrders;
+    try {
+      final res = await _client
+          .from('orders')
+          .select(w7Select)
+          .order('created_at', ascending: false);
+      rawOrders = (res as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      final res = await _client
+          .from('orders')
+          .select(baseSelect)
+          .order('created_at', ascending: false);
+      rawOrders = (res as List).cast<Map<String, dynamic>>();
+    }
+
+    final rawStoresRes = await _client.from('seller_public_profiles').select(
+          'id, store_name, address, latitude, longitude, phone, is_phone_public, is_location_complete',
+        );
+    final rawStores = (rawStoresRes as List).cast<Map<String, dynamic>>();
     final storeMap = {
       for (final s in rawStores.map(SellerPublicProfile.fromJson)) s.id: s,
     };

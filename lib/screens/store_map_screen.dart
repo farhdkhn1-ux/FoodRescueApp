@@ -21,6 +21,7 @@ class StoreMapScreen extends StatefulWidget {
 }
 
 class _StoreMapScreenState extends State<StoreMapScreen> {
+  final MapController _mapController = MapController();
   SellerPublicProfile? _selectedStore;
 
   List<SellerPublicProfile> get _storesWithCoords =>
@@ -32,6 +33,30 @@ class _StoreMapScreenState extends State<StoreMapScreen> {
     if (_storesWithCoords.isNotEmpty) {
       _selectedStore = _storesWithCoords.first;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant StoreMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final mapped = _storesWithCoords;
+    if (mapped.isNotEmpty &&
+        (_selectedStore == null ||
+            !mapped.any((s) => s.id == _selectedStore!.id))) {
+      final first = mapped.first;
+      setState(() => _selectedStore = first);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(LatLng(first.latitude!, first.longitude!), 13);
+        } catch (_) {}
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
   }
 
   Future<void> _openGoogleMaps(SellerPublicProfile store) async {
@@ -56,6 +81,7 @@ class _StoreMapScreenState extends State<StoreMapScreen> {
       body: Stack(
         children: [
           FlutterMap(
+            mapController: _mapController,
             options: MapOptions(
               initialCenter: initialCenter,
               initialZoom: 13,

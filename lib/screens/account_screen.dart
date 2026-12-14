@@ -66,7 +66,8 @@ class _AccountScreenState extends State<AccountScreen> {
     bool isPhonePublic = user.isPhonePublic;
     bool saving = false;
 
-    await showModalBottomSheet<void>(
+    try {
+      await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -135,7 +136,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ),
                     );
-                    if (picked != null) {
+                    if (picked != null && ctx.mounted) {
                       setSheetState(() {
                         lat = picked.latitude;
                         lng = picked.longitude;
@@ -194,7 +195,9 @@ class _AccountScreenState extends State<AccountScreen> {
                               ),
                             );
                           } catch (e) {
-                            setSheetState(() => saving = false);
+                            if (ctx.mounted) {
+                              setSheetState(() => saving = false);
+                            }
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
@@ -213,22 +216,50 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
     );
+    } finally {
+      storeCtrl.dispose();
+      phoneCtrl.dispose();
+      addrCtrl.dispose();
+    }
   }
 
   Future<void> _openCreateFoodSheet() async {
+    final user = widget.profile;
+    if (user != null && user.role == 'seller' && !user.isStoreComplete) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.accentAmber,
+          content: Text(
+            'Lengkapi profil toko, alamat, dan titik GPS terlebih dahulu sebelum menerbitkan bahan pakan.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (widget.categories.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text('Daftar kategori belum termuat. Tarik untuk menyegarkan data.'),
+        ),
+      );
+      return;
+    }
+
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final priceCtrl = TextEditingController(text: '5000');
     final qtyCtrl = TextEditingController(text: '10');
     final livestockCtrl = TextEditingController(text: 'Semua Ternak');
 
-    int selectedCat = widget.categories.isNotEmpty ? widget.categories.first.id : 1;
+    int selectedCat = widget.categories.first.id;
     String type = 'sale';
     String condition = 'layak';
     String pickupMethod = 'both';
     bool saving = false;
 
-    await showModalBottomSheet<void>(
+    try {
+      await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -373,18 +404,44 @@ class _AccountScreenState extends State<AccountScreen> {
                   onPressed: saving
                       ? null
                       : () async {
-                          if (nameCtrl.text.trim().length < 2) return;
+                          final trimmedName = nameCtrl.text.trim();
+                          final parsedPrice = double.tryParse(priceCtrl.text.trim()) ?? 0;
+                          final parsedQty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                          if (trimmedName.length < 2) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Nama bahan pakan minimal 2 karakter.'),
+                              ),
+                            );
+                            return;
+                          }
+                          if (type == 'sale' && parsedPrice <= 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Harga bahan komersial harus lebih dari Rp 0.'),
+                              ),
+                            );
+                            return;
+                          }
+                          if (parsedQty <= 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Jumlah stok bahan pakan minimal 1.'),
+                              ),
+                            );
+                            return;
+                          }
                           setSheetState(() => saving = true);
                           try {
                             await FoodRescueService.createFoodListing(
-                              name: nameCtrl.text,
+                              name: trimmedName,
                               description: descCtrl.text.trim().isEmpty
                                   ? 'Bahan pakan ternak berkualitas dari sumber terdaftar.'
                                   : descCtrl.text,
                               categoryId: selectedCat,
                               type: type,
-                              price: double.tryParse(priceCtrl.text) ?? 0,
-                              quantity: int.tryParse(qtyCtrl.text) ?? 1,
+                              price: type == 'donation' ? 0 : parsedPrice,
+                              quantity: parsedQty,
                               unit: 'kg',
                               condition: condition,
                               targetLivestock: livestockCtrl.text,
@@ -405,7 +462,9 @@ class _AccountScreenState extends State<AccountScreen> {
                               ),
                             );
                           } catch (e) {
-                            setSheetState(() => saving = false);
+                            if (ctx.mounted) {
+                              setSheetState(() => saving = false);
+                            }
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
@@ -424,6 +483,13 @@ class _AccountScreenState extends State<AccountScreen> {
         ),
       ),
     );
+    } finally {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+      priceCtrl.dispose();
+      qtyCtrl.dispose();
+      livestockCtrl.dispose();
+    }
   }
 
   @override
@@ -511,8 +577,14 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                     alignment: Alignment.center,
                     child: Text(
-                      user.name
-                          .substring(0, user.name.length >= 2 ? 2 : 1)
+                      (user.name.trim().isEmpty
+                              ? 'FR'
+                              : user.name
+                                  .trim()
+                                  .substring(
+                                    0,
+                                    user.name.trim().length >= 2 ? 2 : 1,
+                                  ))
                           .toUpperCase(),
                       style: const TextStyle(
                         fontSize: 18,
@@ -658,8 +730,8 @@ class _AccountScreenState extends State<AccountScreen> {
                             value: '${_adminOverview!.totalOrders}',
                           ),
                           _AdminStatTile(
-                            label: 'Volume Pakan',
-                            value: '${_adminOverview!.totalStockKg} kg',
+                            label: 'Total Unit Stok',
+                            value: '${_adminOverview!.totalStockKg} unit',
                           ),
                         ],
                       ),

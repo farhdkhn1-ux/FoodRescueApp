@@ -56,6 +56,7 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
 
   @override
   void dispose() {
+    _mapController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -126,6 +127,7 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen> {
       }
 
       final pos = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
       final next = LatLng(pos.latitude, pos.longitude);
       setState(() => _pin = next);
       _mapController.move(next, 16);

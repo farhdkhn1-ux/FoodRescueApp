@@ -81,13 +81,25 @@ class _PaymentSheetState extends State<PaymentSheet> {
   Future<void> _confirmPayment() async {
     setState(() => _loading = true);
     final status = _selectedMethod == 'cod' ? 'pending' : 'paid';
-    await FoodRescueService.recordOrderPayment(
+    final ok = await FoodRescueService.recordOrderPayment(
       orderId: widget.orderId,
       paymentStatus: status,
       paymentMethod: _selectedMethod,
       paymentReference: _reference,
     );
     if (!mounted) return;
+    if (!ok) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(
+            'Gagal menyimpan status pembayaran ke server. Pastikan koneksi stabil dan migrasi W7 sudah aktif.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       _loading = false;
       _step = 2;

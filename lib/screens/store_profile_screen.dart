@@ -186,7 +186,7 @@ class _StoreProfileScreenState extends State<StoreProfileScreen> {
                       const SizedBox(width: 8),
                       _StatPill(label: 'Aktif', value: '$activeCount'),
                       const SizedBox(width: 8),
-                      _StatPill(label: 'Total Stok', value: '$totalStock kg'),
+                      _StatPill(label: 'Total Stok', value: '$totalStock unit'),
                     ],
                   ),
                 ],

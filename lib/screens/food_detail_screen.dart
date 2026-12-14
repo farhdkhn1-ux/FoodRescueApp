@@ -12,12 +12,16 @@ class FoodDetailScreen extends StatefulWidget {
   final FoodItem food;
   final double? userLat;
   final double? userLng;
+  final String? userRole;
+  final VoidCallback? onOrderCreated;
 
   const FoodDetailScreen({
     super.key,
     required this.food,
     this.userLat,
     this.userLng,
+    this.userRole,
+    this.onOrderCreated,
   });
 
   @override
@@ -29,10 +33,12 @@ class _FoodDetailScreenState extends State<FoodDetailScreen> {
   int _qty = 1;
   late String _pickupMethod;
   bool _submitting = false;
+  late int _remainingStock;
 
   @override
   void initState() {
     super.initState();
+    _remainingStock = widget.food.quantity;
     _pickupMethod =
         widget.food.pickupMethod == 'delivery' ? 'delivery' : 'pickup';
   }
@@ -83,6 +89,14 @@ class _FoodDetailScreenState extends State<FoodDetailScreen> {
       );
 
       if (!mounted) return;
+      setState(() {
+        _remainingStock = (_remainingStock - _qty).clamp(0, _remainingStock);
+        if (_qty > _remainingStock && _remainingStock > 0) {
+          _qty = _remainingStock;
+        }
+      });
+      widget.onOrderCreated?.call();
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.primary,
@@ -99,6 +113,7 @@ class _FoodDetailScreenState extends State<FoodDetailScreen> {
             orderId: result.orderId,
             totalAmount: result.totalAmount,
             itemName: widget.food.name,
+            onPaid: (_, _) => widget.onOrderCreated?.call(),
           ),
         );
       }
@@ -514,24 +529,44 @@ class _FoodDetailScreenState extends State<FoodDetailScreen> {
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: ElevatedButton(
-                onPressed: (!food.isAvailable || _submitting) ? null : _submitOrder,
-                child: _submitting
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(
-                        FoodRescueService.currentUser == null
-                            ? 'Masuk untuk Mengajukan'
-                            : (food.isDonation
-                                ? 'Ajukan Donasi Sekarang'
-                                : 'Pesan & Bayar Sekarang'),
-                      ),
+              child: Builder(
+                builder: (context) {
+                  final currentUser = FoodRescueService.currentUser;
+                  final isOwnListing =
+                      currentUser != null && currentUser.id == food.sellerId;
+                  final isBlockedRole = widget.userRole != null &&
+                      widget.userRole != 'buyer' &&
+                      widget.userRole != 'admin';
+                  final canOrder = food.isAvailable &&
+                      _remainingStock > 0 &&
+                      !isOwnListing &&
+                      !isBlockedRole;
+                  return ElevatedButton(
+                    onPressed: (!canOrder || _submitting) ? null : _submitOrder,
+                    child: _submitting
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            currentUser == null
+                                ? 'Masuk untuk Mengajukan'
+                                : isOwnListing
+                                    ? 'Listing Milik Anda'
+                                    : isBlockedRole
+                                        ? 'Khusus Akun Peternak (Buyer)'
+                                        : _remainingStock <= 0
+                                            ? 'Stok Habis'
+                                            : (food.isDonation
+                                                ? 'Ajukan Donasi Sekarang'
+                                                : 'Pesan & Bayar Sekarang'),
+                          ),
+                  );
+                },
               ),
             ),
           ],

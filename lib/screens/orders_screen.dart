@@ -11,11 +11,13 @@ import 'store_profile_screen.dart';
 class OrdersScreen extends StatefulWidget {
   final UserProfile? profile;
   final VoidCallback onAuthChanged;
+  final int refreshTick;
 
   const OrdersScreen({
     super.key,
     required this.profile,
     required this.onAuthChanged,
+    this.refreshTick = 0,
   });
 
   @override
@@ -26,7 +28,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   List<OrderModel> _orders = [];
   bool _loading = true;
   String _filter = 'all';
-  final Map<int, String> _paidRefs = {};
+  final Map<int, ({String ref, String status, String method})> _paymentOverrides = {};
 
   @override
   void initState() {
@@ -37,7 +39,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
   @override
   void didUpdateWidget(covariant OrdersScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.profile?.id != widget.profile?.id) {
+    if (oldWidget.profile?.id != widget.profile?.id ||
+        oldWidget.refreshTick != widget.refreshTick) {
       _loadOrders();
     }
   }
@@ -183,8 +186,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
     final role = widget.profile?.role ?? 'buyer';
     final isSellerOrAdmin = role == 'seller' || role == 'admin';
+    final isCourier = role == 'courier';
 
-    final filtered = _orders.where((o) {
+    final roleOrders = isCourier
+        ? _orders
+            .where(
+              (o) =>
+                  o.pickupMethod == 'delivery' &&
+                  (o.status == 'confirmed' || o.status == 'completed'),
+            )
+            .toList()
+        : _orders;
+
+    final filtered = roleOrders.where((o) {
       if (_filter == 'all') return true;
       return o.status == _filter;
     }).toList();
@@ -207,13 +221,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               scrollDirection: Axis.horizontal,
-              children: [
-                ('all', 'Semua (${_orders.length})'),
-                ('pending', 'Menunggu'),
-                ('confirmed', 'Diproses'),
-                ('completed', 'Selesai'),
-                ('cancelled', 'Batal'),
-              ].map((item) {
+              children: (isCourier
+                      ? [
+                          ('all', 'Semua (${roleOrders.length})'),
+                          ('confirmed', 'Perlu Diantar'),
+                          ('completed', 'Selesai'),
+                        ]
+                      : [
+                          ('all', 'Semua (${roleOrders.length})'),
+                          ('pending', 'Menunggu'),
+                          ('confirmed', 'Diproses'),
+                          ('completed', 'Selesai'),
+                          ('cancelled', 'Batal'),
+                        ])
+                  .map((item) {
                 final active = _filter == item.$1;
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -269,8 +290,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               final o = filtered[index];
                               final firstItem =
                                   o.items.isNotEmpty ? o.items.first : null;
-                              final isPaid = o.paymentStatus == 'paid' ||
-                                  _paidRefs.containsKey(o.id);
+                              final override = _paymentOverrides[o.id];
+                              final effectivePaymentStatus =
+                                  override?.status ?? o.paymentStatus ?? 'unpaid';
+                              final effectivePaymentMethod =
+                                  override?.method ?? o.paymentMethod;
+                              final isPaid = effectivePaymentStatus == 'paid';
+                              final currentUserId =
+                                  FoodRescueService.currentUser?.id;
+                              final ownsOrderAsSeller = role == 'admin' ||
+                                  (role == 'seller' &&
+                                      o.items.any(
+                                        (it) => it.sellerId == currentUserId,
+                                      ));
 
                               return Card(
                                 child: Padding(
@@ -303,13 +335,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                         ),
                                       ),
                                       const Divider(height: 18),
-                                      if (firstItem != null)
-                                        Text(
-                                          '${firstItem.foodName} • ${firstItem.quantity} ${firstItem.unit}',
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                      if (o.items.isNotEmpty)
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: o.items
+                                              .map(
+                                                (it) => Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                    bottom: 2,
+                                                  ),
+                                                  child: Text(
+                                                    '${it.foodName} • ${it.quantity} ${it.unit}',
+                                                    style: const TextStyle(
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
                                         ),
                                       const SizedBox(height: 6),
                                       if (o.sellerProfile != null)
@@ -351,6 +398,35 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                             ],
                                           ),
                                         ),
+                                      if (o.pickupMethod == 'delivery' &&
+                                          o.shippingAddress != null &&
+                                          o.shippingAddress!.trim().isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Icon(
+                                              Icons.local_shipping_outlined,
+                                              size: 15,
+                                              color: AppColors.sky,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                'Tujuan Kandang: ${o.shippingAddress}',
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                       const SizedBox(height: 10),
                                       Row(
                                         mainAxisAlignment:
@@ -369,31 +445,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                             ),
                                           ),
                                           if (!o.isDonation)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: isPaid
-                                                    ? AppColors.primarySoft
-                                                    : AppColors.accentAmberSoft,
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                isPaid
-                                                    ? 'Lunas'
-                                                    : 'Belum Dibayar',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: isPaid
-                                                      ? AppColors.primaryDark
-                                                      : AppColors.accentAmber,
-                                                ),
-                                              ),
+                                            _PaymentStatusChip(
+                                              status: effectivePaymentStatus,
+                                              method: effectivePaymentMethod,
                                             ),
                                         ],
                                       ),
@@ -407,9 +461,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                           if (!o.isDonation &&
                                               o.status != 'cancelled' &&
                                               !isPaid &&
-                                              o.buyerId ==
-                                                  FoodRescueService
-                                                      .currentUser?.id)
+                                              o.buyerId == currentUserId)
                                             FilledButton.icon(
                                               onPressed: () {
                                                 showModalBottomSheet<void>(
@@ -423,10 +475,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                     itemName:
                                                         firstItem?.foodName ??
                                                             'Pesanan #${o.id}',
-                                                    onPaid: (ref, _) {
-                                                      setState(() =>
-                                                          _paidRefs[o.id] =
-                                                              ref);
+                                                    onPaid: (ref, method) {
+                                                      setState(() {
+                                                        _paymentOverrides[o.id] = (
+                                                          ref: ref,
+                                                          status: method == 'cod'
+                                                              ? 'pending'
+                                                              : 'paid',
+                                                          method: method,
+                                                        );
+                                                      });
+                                                      _loadOrders();
                                                     },
                                                   ),
                                                 );
@@ -439,8 +498,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                                 Icons.qr_code_rounded,
                                                 size: 16,
                                               ),
-                                              label:
-                                                  const Text('Bayar Sekarang'),
+                                              label: Text(
+                                                effectivePaymentStatus ==
+                                                            'pending' &&
+                                                        effectivePaymentMethod ==
+                                                            'cod'
+                                                    ? 'Ubah Metode Bayar'
+                                                    : 'Bayar Sekarang',
+                                              ),
                                             ),
                                           if (o.sellerProfile?.hasCoordinates ==
                                               true)
@@ -461,7 +526,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               ),
                                               label: const Text('Rute Toko'),
                                             ),
-                                          if (isSellerOrAdmin &&
+                                          if (o.pickupMethod == 'delivery' &&
+                                              o.shippingAddress != null &&
+                                              o.shippingAddress!
+                                                  .trim()
+                                                  .isNotEmpty)
+                                            OutlinedButton.icon(
+                                              onPressed: () async {
+                                                final q = Uri.encodeComponent(
+                                                  o.shippingAddress!.trim(),
+                                                );
+                                                await launchUrl(
+                                                  Uri.parse(
+                                                    'https://www.google.com/maps/search/?api=1&query=$q',
+                                                  ),
+                                                  mode: LaunchMode
+                                                      .externalApplication,
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                Icons.location_on_outlined,
+                                                size: 16,
+                                                color: AppColors.sky,
+                                              ),
+                                              label: const Text('Rute Kandang'),
+                                            ),
+                                          if (ownsOrderAsSeller &&
                                               o.status == 'pending')
                                             FilledButton(
                                               onPressed: () => _updateStatus(
@@ -473,7 +563,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               ),
                                               child: const Text('Konfirmasi'),
                                             ),
-                                          if (isSellerOrAdmin &&
+                                          if (ownsOrderAsSeller &&
                                               o.status == 'confirmed')
                                             FilledButton(
                                               onPressed: () => _updateStatus(
@@ -486,7 +576,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                               ),
                                               child: const Text('Selesaikan'),
                                             ),
-                                          if (o.status == 'pending')
+                                          if ((o.status == 'pending' &&
+                                                  (o.buyerId == currentUserId ||
+                                                      ownsOrderAsSeller)) ||
+                                              (o.status == 'confirmed' &&
+                                                  ownsOrderAsSeller))
                                             OutlinedButton(
                                               onPressed: () =>
                                                   _cancelOrder(o.id),
@@ -543,6 +637,41 @@ class _OrderStatusBadge extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: fg),
+      ),
+    );
+  }
+}
+
+class _PaymentStatusChip extends StatelessWidget {
+  final String status;
+  final String? method;
+
+  const _PaymentStatusChip({required this.status, this.method});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, bg, fg) = switch (status) {
+      'paid' => ('Lunas', AppColors.primarySoft, AppColors.primaryDark),
+      'pending' => (
+          method == 'cod' ? 'Menunggu COD' : 'Menunggu Bayar',
+          AppColors.skySoft,
+          AppColors.sky,
+        ),
+      'failed' => ('Bayar Gagal', AppColors.dangerSoft, AppColors.danger),
+      'expired' => ('Kedaluwarsa', AppColors.background, AppColors.textSecondary),
+      'not_required' => ('Gratis', AppColors.primarySoft, AppColors.primaryDark),
+      _ => ('Belum Dibayar', AppColors.accentAmberSoft, AppColors.accentAmber),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: fg),
       ),
     );
   }
